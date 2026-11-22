@@ -1,0 +1,62 @@
+# ── 個人の設定・作業用のメモ ─────────────────────────────
+# 設定ファイルは画面で保存した内容が入る。なければ初回の起動で初期値から作るので、公開しない
+/config/settings.toml
+/config/*.tmp
+# 生成 AI とのやり取りの記録と、調査のときに貼り付けたログ
+/Doc/
+
+# ── 翻訳のデータ・ログ・評価 ────────────────────────────
+# ふつうは ~/.document-translator に置くが、DT_HOME でここを指したときのため
+/data/
+/logs/
+/backups/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3
+*.log
+# 翻訳品質の評価（backend/eval）に使う文書と結果
+/.eval-docs/
+/.eval-results/
+
+# ── Python ──────────────────────────────────────────
+.venv/
+venv/
+mlx-venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ── フロントエンド（start.command / start.bat が初回にビルドする） ──
+node_modules/
+/frontend/dist/
+*.tsbuildinfo
+.vite/
+
+# ── 秘密の情報 ───────────────────────────────────────
+.env
+.env.*
+*.pem
+*.key
+
+# ── エディター・ツール ─────────────────────────────────
+.claude/
+.vscode/
+.idea/
+
+# ── OS・Synology Drive ─────────────────────────────────
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+~$*
+@eaDir/
+#recycle/
+*.SynologyWorkingDirectory
+*_Conflict*

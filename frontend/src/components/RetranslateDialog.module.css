@@ -1,0 +1,25 @@
+.dialog {
+  width: min(520px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 20px;
+}
+.dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.dialog h2 { margin: 0 0 14px; font-size: 17px; }
+.field { display: grid; gap: 4px; margin-bottom: 12px; }
+.field > span { font-size: 13px; color: var(--muted); }
+.field select, .field textarea { width: 100%; }
+.field textarea { min-height: 60px; resize: vertical; }
+.term {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.term button { padding: 2px 8px; }
+.check { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+.error { color: var(--error); margin: 0 0 10px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }

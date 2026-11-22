@@ -1,0 +1,6 @@
+# 改行コードを固定する。Windows の Git（core.autocrlf=true）で取り出しても、
+# start.command が CRLF にならないようにする（CRLF だと macOS の bash が読めない）
+* text=auto
+*.command text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
