@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { api, withModelCheck } from "../api/client";
 import type { Job, JobProgress, TranslationItem, TranslationUpdate } from "../api/types";
+import { Figures, figuresOf, isFigureOnly } from "../components/Figures";
 import { Markdown } from "../components/Markdown";
 import { RetranslateDialog, type RetranslateRequest } from "../components/RetranslateDialog";
 import { useServerEvents } from "../hooks/useServerEvents";
@@ -166,7 +167,11 @@ export function JobPage() {
   });
 
   // --- 一覧・目次・要確認 --------------------------------------------------------
-  const list = useMemo(() => items.data?.items ?? [], [items.data]);
+  const list = useMemo(() => {
+    const all = items.data?.items ?? [];
+    // 図を画像で出すときは、図の中から取り出した文字を重ねて出さない（「整形して表示」を外すと出る）
+    return rendered === "on" ? all.filter((it) => !it.attrs.in_figure) : all;
+  }, [items.data, rendered]);
   const headings = useMemo(
     () => list.flatMap((it, i) => (it.type === "heading" ? [{ index: i, item: it }] : [])),
     [list],
@@ -252,8 +257,23 @@ export function JobPage() {
       <pre className={`${styles.raw} ${dim ? styles.dim : ""}`}>{text}</pre>
     );
 
+  /** 図のあるブロックは、図だけなら画像に置き換え、文の中に図があれば文の後ろに画像を出す */
+  const showBlock = (it: TranslationItem, text: string, dim = false) => {
+    const figures = rendered === "on" ? figuresOf(it.attrs) : [];
+    if (!figures.length) return show(text, dim);
+    return (
+      <>
+        {!isFigureOnly(it.source_md) && show(text, dim)}
+        <Figures docId={j.document_id} figures={figures} text={text} />
+      </>
+    );
+  };
+  /** 画像だけを横いっぱいに出す行（訳す文字がない図） */
+  const isPlainFigure = (it: TranslationItem) =>
+    rendered === "on" && !it.translatable && figuresOf(it.attrs).length > 0 && isFigureOnly(it.source_md);
+
   function translationBody(it: TranslationItem) {
-    if (!it.translatable) return mode === "translation" ? show(it.source_md) : <span className={styles.dim}>（翻訳しない）</span>;
+    if (!it.translatable) return mode === "translation" ? showBlock(it, it.source_md) : <span className={styles.dim}>（翻訳しない）</span>;
     if (editing?.id === it.block_id) {
       return (
         <div className={styles.editor}>
@@ -307,7 +327,7 @@ export function JobPage() {
             </span>
           )}
           {it.status === "edited" && <span className={styles.editedMark}>✎ 編集済み</span>}
-          {show(it.text_md)}
+          {mode === "translation" ? showBlock(it, it.text_md) : show(it.text_md)}
         </div>
       );
     }
@@ -316,7 +336,7 @@ export function JobPage() {
     }
     if (it.status === "pending") return <span className={styles.pending}>{active ? "待機中" : "未翻訳"}</span>;
     // 翻訳の範囲外：訳文だけの表示では、流れが分かるように原文を薄く出す
-    return mode === "translation" ? show(it.source_md, true) : <span className={styles.dim}>（範囲外）</span>;
+    return mode === "translation" ? showBlock(it, it.source_md, true) : <span className={styles.dim}>（範囲外）</span>;
   }
 
   function rowActions(it: TranslationItem, index: number) {
@@ -612,9 +632,11 @@ export function JobPage() {
                     className={cls}
                     style={{ transform: `translateY(${v.start}px)` }}
                   >
-                    {mode === "bilingual" ? (
+                    {isPlainFigure(it) ? (
+                      showBlock(it, it.source_md)
+                    ) : mode === "bilingual" ? (
                       <div className={styles.pair}>
-                        <div>{show(it.source_md, !it.translatable)}</div>
+                        <div>{showBlock(it, it.source_md, !it.translatable)}</div>
                         <div className={styles.tcell}>
                           {rowActions(it, v.index)}
                           {translationBody(it)}
@@ -623,7 +645,7 @@ export function JobPage() {
                     ) : (
                       <div className={`${styles.inner} ${mode === "translation" ? styles.tcell : ""}`}>
                         {mode === "source" ? (
-                          show(it.source_md, !it.translatable)
+                          showBlock(it, it.source_md, !it.translatable)
                         ) : (
                           <>
                             {rowActions(it, v.index)}

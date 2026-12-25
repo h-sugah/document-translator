@@ -12,6 +12,8 @@ class ParseOptions(BaseModel):
     section_pages: int = 10  # PDF
     epub_max_entries: int = 5000
     epub_max_uncompressed_mb: int = 500
+    # 図（画像）を保存するフォルダー。None なら図は取り出さず、「[図]」の印だけにする（CLI など）
+    figures_dir: Path | None = None
 
 
 class ParseError(Exception):

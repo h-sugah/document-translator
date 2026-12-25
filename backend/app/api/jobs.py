@@ -1,6 +1,7 @@
 """翻訳ジョブ（基本設計書 6.2〜6.4）。"""
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Literal
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.api.errors import ApiError, not_found
 from app.db import repo
 from app.exporters.bundle import build_export, safe_name
+from app.figures import figures_dir
 from app.jobs.estimate import estimate_seconds
 from app.jobs.manager import JobError, create_job, retranslate
 from app.translation.engines.base import GlossaryEntry
@@ -234,7 +236,10 @@ async def export(job_id: str, request: Request, format: Literal["md", "txt", "ht
     src = doc_row["source_filename"] or ""
     stem = src.rsplit(".", 1)[0] if "." in src and src != "貼り付けたテキスト" else (doc_row["title"] or "document")
     newline = "\r\n" if st.settings.export.newline == "crlf" else "\n"
-    f = build_export(doc, {k: _Tr(v) for k, v in trs.items()}, format, bilingual, split, safe_name(stem, 80), newline)
+    # 図を埋め込む HTML は大きくなることがあるため、ほかの処理を止めないように別のスレッドで作る
+    f = await asyncio.to_thread(
+        build_export, doc, {k: _Tr(v) for k, v in trs.items()}, format, bilingual, split, safe_name(stem, 80), newline,
+        figures_dir(st.data_dir, row["document_id"]))
     ascii_name = "document" + f.filename[f.filename.rfind("_ja"):]
     return Response(
         f.body, media_type=f.media_type,

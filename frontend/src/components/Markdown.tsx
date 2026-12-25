@@ -5,7 +5,8 @@ import DOMPurify from "dompurify";
 /**
  * Markdown を整形して表示する（基本設計書 10 章：表示の前に無害化する）。
  * - 文書に含まれる HTML は、上付き・下付き・改行など、ごく一部のタグだけを残す（DOMPurify で制限）
- * - 画像は外部から読み込まず、代替テキストを [図: …] として表示する
+ * - 文書の中の画像の参照（外部の URL など）は読み込まず、代替テキストを [図: …] として表示する
+ *   （取り込みのときに保存した図は Figures.tsx が表示する）
  * - リンクは新しいタブで開く
  */
 const md = new MarkdownIt({ html: true, linkify: true, typographer: false });

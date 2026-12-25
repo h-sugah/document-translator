@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Form, GlossaryEntry } from "../api/types";
+import { Figures, figuresOf, isFigureOnly } from "../components/Figures";
 import { JOB_STATUS_LABEL, formatDate, formatDuration } from "../format";
 import { PRESETS, SOURCE_LANGS } from "../presets";
 import styles from "./PreviewPage.module.css";
@@ -178,11 +179,18 @@ export function PreviewPage() {
           </ul>
           <h2>原文のプレビュー</h2>
           <div className={styles.preview}>
-            {blocks.data?.blocks.map((b) => (
-              <pre key={b.id} className={`${styles.previewBlock} ${b.translatable ? "" : styles.notTranslated}`}>
-                {b.source_md}
-              </pre>
-            )) ?? <span className="muted">読み込み中…</span>}
+            {blocks.data?.blocks.map((b) => {
+              const figures = figuresOf(b.attrs);
+              if (b.attrs.in_figure) return null; // 図の中の文字は、画像と重なるので出さない
+              return (
+                <div key={b.id}>
+                  {!(figures.length && isFigureOnly(b.source_md)) && (
+                    <pre className={`${styles.previewBlock} ${b.translatable ? "" : styles.notTranslated}`}>{b.source_md}</pre>
+                  )}
+                  {figures.length > 0 && <Figures docId={docId} figures={figures} text={b.source_md} />}
+                </div>
+              );
+            }) ?? <span className="muted">読み込み中…</span>}
           </div>
         </section>
 

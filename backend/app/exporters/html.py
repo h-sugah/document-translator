@@ -2,7 +2,8 @@
 
 - Markdown を HTML にし、nh3 で無害化してから、1ファイルで完結するテンプレート（埋め込み CSS）に入れる
 - 見出しから目次を作る
-- 画像は外部から読み込まず、代替テキストを [図: …] として出す
+- 文書の中の画像の参照（外部の URL など）は読み込まず、代替テキストを [図: …] として出す。
+  取り込みのときに保存した図は、exporters/figures.py が無害化のあとで埋め込む
 - ライト／ダーク（OS の設定に従い、ボタンで切り替えられる）
 """
 from __future__ import annotations
@@ -106,6 +107,8 @@ th,td { border:1px solid var(--border); padding:4px 10px; text-align:left; }
 th { background:var(--surface); }
 hr { border:none; border-top:1px solid var(--border); margin:1.5em 0; }
 .figure, .math { color:var(--muted); }
+.figures { margin:0 0 .9em; text-align:center; }
+.figures img { max-width:100%; height:auto; background:#fff; border-radius:4px; }
 .math.block { display:block; font-family:"Cambria Math",serif; padding:.4em 0; white-space:pre-wrap; }
 .toc { background:var(--surface); border-radius:8px; padding:12px 20px; margin:0 0 2em; font-size:.95em; }
 .toc h2 { margin:0 0 .4em; font-size:1em; }

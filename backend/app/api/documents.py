@@ -8,10 +8,12 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
 from app.api.errors import ApiError, not_found
 from app.db import repo
+from app.figures import delete_figures, figure_path, figures_dir, media_type
 from app.jobs.estimate import estimate_seconds
 from app.jobs.manager import FIRST_CHUNK_TOKENS
 from app.models.document import Document
@@ -87,6 +89,7 @@ async def create_document(request: Request):
     )
     if form.get("options"):
         options = _parse_options(options, form["options"])
+    options.figures_dir = figures_dir(st.data_dir, doc_id)
 
     filename = Path(upload.filename or "document").name
     limit = st.settings.limits.max_upload_mb * 1024 * 1024
@@ -120,11 +123,13 @@ async def create_document(request: Request):
             await _store_parsed(st, doc)
             st.bus.publish("document.parsed", {"document_id": doc_id, "status": "ready"})
         except ParseError as e:
+            delete_figures(st.data_dir, doc_id)
             await st.db.run(lambda c: repo.fail_document(c, doc_id, e.message))
             st.bus.publish("document.failed", {"document_id": doc_id, "status": "failed", "message": e.message})
         except Exception as e:  # 解析中の想定外の例外
             log.exception("解析に失敗しました: %s", filename)
             msg = f"ファイルを読み込めませんでした：{e}"
+            delete_figures(st.data_dir, doc_id)
             await st.db.run(lambda c: repo.fail_document(c, doc_id, msg))
             st.bus.publish("document.failed", {"document_id": doc_id, "status": "failed", "message": msg})
 
@@ -192,6 +197,25 @@ async def get_blocks(doc_id: str, request: Request, offset: int = 0, limit: int 
     ]}
 
 
+@router.get("/{doc_id}/figures/{name}")
+async def get_figure(doc_id: str, name: str, request: Request):
+    """元の文書の図（基本設計書 5.15）。"""
+    st = request.app.state
+    # 文書の ID がデータベースにあることを確かめてから、フォルダー名に使う
+    path = None
+    if await st.db.run(lambda c: repo.get_document_row(c, doc_id)) is not None:
+        path = figure_path(figures_dir(st.data_dir, doc_id), name)
+    if path is None:
+        raise not_found("図が見つかりません")
+    return FileResponse(path, media_type=media_type(name), headers={
+        "Cache-Control": "private, max-age=86400",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        # EPUB の SVG を直接開いても、中のスクリプトを動かさない
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; "
+                                   "frame-ancestors 'none'",
+    })
+
+
 class TermsBody(BaseModel):
     sections: list[int] | None = None
     context: str | None = None
@@ -234,4 +258,5 @@ async def delete_document(doc_id: str, request: Request):
         raise not_found("文書が見つかりません")
     if stored:
         Path(stored).unlink(missing_ok=True)
+    delete_figures(st.data_dir, doc_id)
     st.bus.publish("document.deleted", {"document_id": doc_id})

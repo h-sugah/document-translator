@@ -3,7 +3,7 @@
 1. ZIP の安全確認（ファイル数、展開後の大きさ、パス）と DRM の検出
 2. spine（読む順序）に沿って XHTML を読み、目次から章の題名を取る
 3. XHTML を整えてから Markdown に変換する
-   - script・style を除く／ルビは本文だけ残す／画像は [図: 代替テキスト]
+   - script・style を除く／ルビは本文だけ残す／画像は [図: 代替テキスト] にし、画像そのものは保存する（5.15）
    - 脚注は本文から取り出し、章の終わりにまとめる
 4. Markdown をブロックに分ける。spine の1ファイルを1つの章にする
 """
@@ -14,12 +14,15 @@ import re
 import warnings
 import zipfile
 from pathlib import Path
-from urllib.parse import unquote
+from typing import Callable
+from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from markdownify import markdownify
 
-from app.models.document import Document, Section
+from app.figures import FigureStore, take_tokens, token
+from app.markdown import TopBlock
+from app.models.document import Block, Document, Section
 from app.parsers.base import ParseError, ParseOptions, title_from_filename
 from app.parsers.markdown import heading_text, make_block, markdown_blocks
 
@@ -88,8 +91,11 @@ def _is_footnote(tag) -> bool:
     return bool(types & _FOOTNOTE_TYPES)
 
 
-def xhtml_to_markdown(html: bytes | str) -> tuple[str, list[str]]:
-    """XHTML を Markdown にする。戻り値は（本文の Markdown, 脚注の Markdown のリスト）。"""
+def xhtml_to_markdown(html: bytes | str, figure: Callable[[str], int | None] | None = None) -> tuple[str, list[str]]:
+    """XHTML を Markdown にする。戻り値は（本文の Markdown, 脚注の Markdown のリスト）。
+
+    figure は画像の参照先（src）を保存して図の番号を返す関数。番号は目印として [図] の後ろに付ける。
+    """
     soup = BeautifulSoup(html, "lxml")
     body = soup.body or soup
     for t in body.find_all(["script", "style", "noscript"]):
@@ -98,7 +104,10 @@ def xhtml_to_markdown(html: bytes | str) -> tuple[str, list[str]]:
         t.decompose()
     for img in body.find_all(["img", "image"]):
         alt = (img.get("alt") or img.get("title") or "").strip()
-        img.replace_with(soup.new_string(f"[図: {alt}]" if alt else "[図]"))
+        src = img.get("src") or img.get("xlink:href") or img.get("href") or ""
+        n = figure(src) if figure and src else None
+        mark = token(n) if n is not None else ""
+        img.replace_with(soup.new_string((f"[図: {alt}]" if alt else "[図]") + mark))
     for svg in body.find_all("svg"):
         if not svg.get_text(strip=True):
             svg.replace_with(soup.new_string("[図]"))
@@ -113,6 +122,24 @@ def xhtml_to_markdown(html: bytes | str) -> tuple[str, list[str]]:
     md = markdownify(str(body), heading_style="ATX", bullets="-", strip=["a"])
     md = re.sub(r"\n{3,}", "\n\n", md).strip()
     return md, notes
+
+
+def _figure_saver(book, store: FigureStore) -> Callable[[str, str], int | None]:
+    """EPUB の中の画像を保存する関数を作る。同じ画像は1回だけ保存する。"""
+    images = {posixpath.normpath(it.get_name()): it for it in book.get_items()}
+    saved: dict[str, int | None] = {}
+
+    def save(base: str, src: str) -> int | None:
+        parts = urlsplit(src)
+        if parts.scheme or parts.netloc or not parts.path:  # 外部の画像は読みに行かない
+            return None
+        name = posixpath.normpath(posixpath.join(posixpath.dirname(base), unquote(parts.path)))
+        if name not in saved:
+            item = images.get(name)
+            saved[name] = store.add(item.get_content()) if item is not None else None
+        return saved[name]
+
+    return save
 
 
 class EpubParser:
@@ -131,12 +158,24 @@ class EpubParser:
             raise ParseError("PARSE_FAILED", f"EPUB を読み込めませんでした：{e}") from e
 
         titles = _toc_titles(book)
+        store = FigureStore(options.figures_dir) if options.figures_dir else None
+        save = _figure_saver(book, store) if store else None
         sections: list[Section] = []
+
+        def add_block(sec: Section, top: TopBlock, sep: str, file: str) -> Block:
+            top.text, figures, _ = take_tokens(top.text)
+            b = make_block(sec, top, sep, file=file)
+            if store:
+                store.attach(b.attrs, figures)
+            return b
+
         for idref, *_ in book.spine:
             item = book.get_item_with_id(idref)
             if item is None or item.get_type() != ITEM_DOCUMENT:
                 continue
-            md, notes = xhtml_to_markdown(item.get_content())
+            base = item.get_name()
+            md, notes = xhtml_to_markdown(
+                item.get_content(), (lambda src, base=base: save(base, src)) if save else None)
             if not md and not notes:
                 continue
             sec = Section(index=len(sections))
@@ -144,10 +183,10 @@ class EpubParser:
             sec.title = titles.get(item.get_name()) or titles.get(href)
             blocks = markdown_blocks(md) if md else []
             for mb in blocks:
-                make_block(sec, mb.top, mb.sep_after, file=item.get_name())
+                add_block(sec, mb.top, mb.sep_after, item.get_name())
             for n in notes:
                 for mb in markdown_blocks(n):
-                    b = make_block(sec, mb.top, "\n\n", file=item.get_name())
+                    b = add_block(sec, mb.top, "\n\n", item.get_name())
                     if b.type in ("paragraph", "list"):
                         b.type = "footnote"
             for b in sec.blocks:

@@ -2,7 +2,7 @@
 
 pymupdf4llm（レイアウト解析つき）でページごとに Markdown にし、次の後処理を行う。
 - ヘッダー・フッター・ページ番号は、レイアウト解析が見分けたものを除く（設定で残すこともできる）
-- 図の位置に [図] を入れ、図の説明文（Figure 1: …）は caption にする
+- 図の位置に [図] を入れ、図の説明文（Figure 1: …）は caption にする。図は画像として切り抜いて保存する（5.15）
 - ページをまたぐ段落と、行末のハイフンで分かれた単語をつなげる
 - 数式と判定された部分は math にする（訳さない）
 - 参考文献の見出しの後は reference にする（設定で訳すこともできる）
@@ -11,15 +11,17 @@ pymupdf4llm（レイアウト解析つき）でページごとに Markdown に�
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
 
+from app.figures import FigureStore, mark_figure_text, take_tokens, token
 from app.markdown import TopBlock
 from app.models.document import Document, Section
 from app.parsers.base import ParseError, ParseOptions, title_from_filename
 from app.parsers.markdown import heading_text, make_block, markdown_blocks
+from app.parsers.pdf_figures import crop_figures
 
 FIGURE = "[図]"
 _CAPTION = re.compile(r"^(\*\*|_)?(Figure|Fig\.|Table|Tab\.|Chart|Plate|図|表)\s*[\dIVX]+", re.I)
@@ -49,6 +51,8 @@ class PageBlock:
     page: int
     top: TopBlock
     kind: str  # 種類（TopBlock.type を上書きする場合がある）
+    figures: list[int] = field(default_factory=list)  # 図の番号（FigureStore.items）
+    in_figure: bool = False  # 画像として保存した図の中の文字
 
 
 def _check_text(doc: pymupdf.Document) -> None:
@@ -102,20 +106,36 @@ def _join_table_wraps(text: str) -> str:
     return "\n".join(lines)
 
 
-def _page_markdown(chunk: dict) -> tuple[str, dict[str, str]]:
-    """図の位置に [図] を入れたページの Markdown と、訳さない文字列（squash 済み → math / figure）を返す。"""
+def _page_markdown(chunk: dict, saved: dict[int, int] | None = None) -> tuple[str, dict[str, str]]:
+    """図の位置に [図] を入れたページの Markdown と、訳さない文字列（squash 済み → math / figure）を返す。
+
+    saved は画像として保存した図（page_boxes の中の順番 → 図の番号）。[図] の後ろに番号の目印を付け、
+    図の中の文字にも目印を付ける（ブロックに分けたあとで take_tokens() で取り除く）。
+    """
+    saved = saved or {}
     text: str = chunk.get("text", "")
     keep: dict[str, str] = {}
-    inserts: list[int] = []
-    for box in chunk.get("page_boxes") or []:
+    inserts: dict[int, str] = {}  # 位置 → 図の番号の目印（同じ位置の図は1つの [図] にまとめる）
+    ends: dict[int, int] = {}  # 画像として保存した図の範囲（始まり → 終わり）
+    for i, box in enumerate(chunk.get("page_boxes") or []):
         cls = box.get("class", "")
         a, b = box.get("pos", (0, 0))
         if cls == "picture":
-            inserts.append(a)
+            inserts[a] = inserts.get(a, "") + (token(saved[i]) if i in saved else "")
+            if i in saved:
+                ends[a] = max(ends.get(a, a), b)
         elif cls in _MATH_CLASSES and b > a and (s := _squash(text[a:b])):
             keep[s] = "math"
-    for pos in sorted(set(inserts), reverse=True):
-        text = text[:pos] + f"\n\n{FIGURE}\n\n" + text[pos:]
+
+    def saved_text(m: re.Match) -> str:
+        return f"\n\n{mark_figure_text(m.group(1).replace('<br>', chr(10)))}\n\n"
+
+    limit = len(text)
+    for pos in sorted(inserts, reverse=True):
+        end = min(ends.get(pos, pos), limit)  # 次の図の位置は越えない
+        limit = pos
+        inside = _PICTURE_TEXT.sub(saved_text, text[pos:end])
+        text = text[:pos] + f"\n\n{FIGURE}{inserts[pos]}\n\n" + inside + text[end:]
 
     # 図の中の文字：数式らしければ math、それ以外（図のラベルなど）は figure として、訳さずに残す
     def picture_text(m: re.Match) -> str:
@@ -166,6 +186,7 @@ def _merge_across_pages(blocks: list[PageBlock]) -> list[PageBlock]:
             left = prev.top.text.rstrip()
             joined = left[:-1] + pb.top.text.lstrip() if left.endswith("-") else left + " " + pb.top.text.lstrip()
             prev.top = TopBlock("paragraph", prev.top.start, prev.top.end, joined)
+            prev.figures += pb.figures
             continue
         out.append(pb)
     return out
@@ -205,6 +226,10 @@ def _mark_references(blocks: list[PageBlock]) -> None:
         i = max(j, i + 1)
 
 
+def _page_no(chunk: dict, i: int) -> int:
+    return int((chunk.get("metadata") or {}).get("page_number") or (i + 1))
+
+
 def _norm(s: str) -> str:
     """見出しとしおりを比べるための形（章番号・記号・大文字小文字を無視する）。"""
     s = _SECTION_NUMBER.sub("", s.strip("*_ "))
@@ -233,19 +258,26 @@ class PdfParser:
             toc = [(lvl, t, p) for lvl, t, p, *_ in doc.get_toc(simple=True) if lvl == 1 and t.strip()]
             meta = doc.metadata or {}
             page_count = len(doc)
+            store = FigureStore(options.figures_dir) if options.figures_dir else None
+            saved = [crop_figures(doc[_page_no(ch, i) - 1], ch, store) if store else {} for i, ch in enumerate(chunks)]
         finally:
             doc.close()
 
         blocks: list[PageBlock] = []
         for i, ch in enumerate(chunks):
-            page_no = int((ch.get("metadata") or {}).get("page_number") or (i + 1))
-            md, keep = _page_markdown(ch)
+            page_no = _page_no(ch, i)
+            md, keep = _page_markdown(ch, saved[i])
             for mb in markdown_blocks(_join_hyphens(md)):
-                blocks.append(PageBlock(page_no, mb.top, _classify(mb.top, keep)))
+                mb.top.text, figures, in_figure = take_tokens(mb.top.text)
+                if in_figure:
+                    kind = "math" if _MATHY.search(mb.top.text) else "figure"
+                else:
+                    kind = _classify(mb.top, keep)
+                blocks.append(PageBlock(page_no, mb.top, kind, figures, in_figure))
         blocks = _merge_across_pages(blocks)
         _mark_references(blocks)
 
-        sections = self._sections(blocks, toc, options)
+        sections = self._sections(blocks, toc, options, store)
         title = (meta.get("title") or "").strip()
         if not title:
             first = next((pb for pb in blocks if pb.kind == "heading"), None)
@@ -256,7 +288,8 @@ class PdfParser:
             sections=sections,
         )
 
-    def _sections(self, blocks: list[PageBlock], toc: list[tuple], options: ParseOptions) -> list[Section]:
+    def _sections(self, blocks: list[PageBlock], toc: list[tuple], options: ParseOptions,
+                  store: FigureStore | None = None) -> list[Section]:
         sections: list[Section] = [Section(index=0)]
         pending = list(toc)
         start_page = blocks[0].page if blocks else 1
@@ -284,6 +317,10 @@ class PdfParser:
             sec = sections[-1]
             b = make_block(sec, pb.top, "\n\n", page=pb.page)
             b.type = pb.kind  # type: ignore[assignment]
+            if store:
+                store.attach(b.attrs, pb.figures)
+            if pb.in_figure:
+                b.attrs["in_figure"] = True
             if pb.kind in ("figure", "math"):
                 b.translatable = False
             elif pb.kind == "reference":
