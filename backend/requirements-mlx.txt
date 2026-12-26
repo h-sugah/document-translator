@@ -3,5 +3,6 @@
 # 版はモデルの config.json の plamo_mlx_runtime に合わせる（同梱の server.py が mlx-lm 0.32.0 の内部を書き換えるため）。
 mlx==0.32.3
 mlx-lm==0.32.0
-transformers==5.19.0
+# transformers は 5.25.0 より前に脆弱性があるため、config.json の 5.19.0 より新しくする（トークンの分け方が同じことを確認済み）
+transformers==5.27.1
 numba==0.68.0

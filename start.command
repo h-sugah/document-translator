@@ -47,12 +47,22 @@ fi
 # ツールがこの環境でモデルに同梱の serve.py を起動する。同期フォルダーに入れないよう、ホームの下に作る
 DT_HOME_DIR="${DT_HOME:-$HOME/.document-translator}"
 MLX_PY="$DT_HOME_DIR/mlx-venv/bin/python"
+MLX_DONE="$DT_HOME_DIR/mlx-venv/.requirements-mlx.txt"  # 入れ終わった版の控え
 if [ "${DT_ENGINE:-mlx}" = "mlx" ] && ! "$MLX_PY" -c 'import mlx_lm' >/dev/null 2>&1; then
   echo "[準備] MLX 版のモデルを動かす環境を作ります（初回だけ。数分かかります）…"
   MLX_SYS_PY=$(find_python) || fail "Python 3.12 以上が見つかりません。"
   "$MLX_SYS_PY" -m venv "$DT_HOME_DIR/mlx-venv" || fail "MLX 用の仮想環境を作れませんでした。"
   "$MLX_PY" -m pip install --upgrade pip || fail "pip を更新できませんでした。"
   "$MLX_PY" -m pip install -r backend/requirements-mlx.txt || fail "MLX 用のライブラリをインストールできませんでした。"
+  cp backend/requirements-mlx.txt "$MLX_DONE"
+elif [ "${DT_ENGINE:-mlx}" = "mlx" ] && ! cmp -s backend/requirements-mlx.txt "$MLX_DONE"; then
+  # 前に入れたときからライブラリの版の指定が変わった（脆弱性の修正など）
+  echo "[準備] MLX 用のライブラリを新しくします…"
+  if "$MLX_PY" -m pip install -r backend/requirements-mlx.txt; then
+    cp backend/requirements-mlx.txt "$MLX_DONE"
+  else
+    echo "[注意] MLX 用のライブラリを新しくできませんでした。前の版のまま起動します（次の起動でやり直します）。"
+  fi
 fi
 
 # 画面がないか、元ファイルより古ければビルドする（ほかの PC で直した画面が同期で届いたときも。build_ui.py）
