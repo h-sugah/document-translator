@@ -177,6 +177,10 @@ PDF と EPUB の図は、画像のまま訳文の中に表示します。
 
 ---
 
+## 脆弱性を見つけたとき
+
+公開の Issue には書かず、[SECURITY.md](SECURITY.md) の方法で非公開で知らせてください。安全に使うための注意も、同じページにあります。
+
 ## 開発者向け
 
 画面は React（Vite）、サーバーは Python（FastAPI）で作っています。翻訳は、LM Studio または mlx-lm のサーバーの `/v1/completions` を呼び出します。
