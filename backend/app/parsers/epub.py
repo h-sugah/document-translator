@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from markdownify import markdownify
 
-from app.figures import FigureStore, take_tokens, token
+from app.figures import FigureStore, image_size, image_type, take_tokens, token
 from app.markdown import TopBlock
 from app.models.document import Block, Document, Section
 from app.parsers.base import ParseError, ParseOptions, title_from_filename
@@ -91,6 +91,16 @@ def _is_footnote(tag) -> bool:
     return bool(types & _FOOTNOTE_TYPES)
 
 
+def _callout_number(img, src: str) -> str | None:
+    """コードの注釈番号の画像（<a class="co"><img src="…/3.png"/></a>）なら、その番号。
+
+    技術書の EPUB でよく使われる形。[図] にすると、コードと説明の対応が分からなくなる。
+    """
+    link = img.find_parent("a")
+    m = re.search(r"(?:^|/)(\d{1,2})\.\w+$", src)
+    return m[1] if m and link is not None and "co" in (link.get("class") or []) else None
+
+
 def xhtml_to_markdown(html: bytes | str, figure: Callable[[str], int | None] | None = None) -> tuple[str, list[str]]:
     """XHTML を Markdown にする。戻り値は（本文の Markdown, 脚注の Markdown のリスト）。
 
@@ -105,6 +115,9 @@ def xhtml_to_markdown(html: bytes | str, figure: Callable[[str], int | None] | N
     for img in body.find_all(["img", "image"]):
         alt = (img.get("alt") or img.get("title") or "").strip()
         src = img.get("src") or img.get("xlink:href") or img.get("href") or ""
+        if not alt and (number := _callout_number(img, src)):
+            img.replace_with(soup.new_string(f"({number})"))
+            continue
         n = figure(src) if figure and src else None
         mark = token(n) if n is not None else ""
         img.replace_with(soup.new_string((f"[図: {alt}]" if alt else "[図]") + mark))
@@ -124,6 +137,9 @@ def xhtml_to_markdown(html: bytes | str, figure: Callable[[str], int | None] | N
     return md, notes
 
 
+ICON_SIZE = 32  # 縦も横もこのピクセル数以下の画像は、飾りのアイコンとみなして図にしない
+
+
 def _figure_saver(book, store: FigureStore) -> Callable[[str, str], int | None]:
     """EPUB の中の画像を保存する関数を作る。同じ画像は1回だけ保存する。"""
     images = {posixpath.normpath(it.get_name()): it for it in book.get_items()}
@@ -136,7 +152,10 @@ def _figure_saver(book, store: FigureStore) -> Callable[[str, str], int | None]:
         name = posixpath.normpath(posixpath.join(posixpath.dirname(base), unquote(parts.path)))
         if name not in saved:
             item = images.get(name)
-            saved[name] = store.add(item.get_content()) if item is not None else None
+            data = item.get_content() if item is not None else b""
+            size = image_size(data, image_type(data) or "")
+            small = size is not None and max(size) <= ICON_SIZE
+            saved[name] = store.add(data) if data and not small else None
         return saved[name]
 
     return save

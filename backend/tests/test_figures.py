@@ -148,6 +148,20 @@ def test_icon_below_another_figures_caption_is_not_a_figure(tmp_path):
     assert _has_caption(figure, [caption], [figure, icon])
     assert not _has_caption(icon, [caption], [figure, icon])
     assert _has_caption(icon, [caption], [icon])  # 説明文が上にある図
+    # 中央の図と、左寄せの短い説明文（横の範囲が重ならない）
+    assert _has_caption(pymupdf.Rect(228, 166, 276, 191), [pymupdf.Rect(72, 200, 228, 212)], [])
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Figure 1-15. Interface element symbol", True), ("**Figure 1 Methodology overview**", True),
+    ("_Figure A-1. Top-level diagram_", True), ("Fig. 3: results", True), ("Figure 2.", True), ("図1 全体の流れ", True),
+    ("Figure 1-6 shows a basic line", False), ("Figures 1-6, 1-7, and 1-8 are standard shapes", False),
+    ("Diagrams are useful", False),
+])
+def test_figure_caption_or_body_text(text, expected):
+    from app.parsers.pdf_figures import _FIGURE_CAPTION
+
+    assert bool(_FIGURE_CAPTION.match(text)) is expected
 
 
 def test_pdf_rotated_page(tmp_path):
@@ -249,6 +263,29 @@ def test_epub_external_and_svg_wrapped_images(tmp_path):
     seen = []
     md, _ = xhtml_to_markdown('<body><svg><image xlink:href="cover.jpg"/></svg></body>', lambda s: seen.append(s) or 7)
     assert seen == ["cover.jpg"] and take_tokens(md)[:2] == ("[図]", [7])
+
+
+def test_epub_small_icons_are_not_figures(tmp_path):
+    from app.parsers.epub import _figure_saver
+
+    class Item:
+        def __init__(self, name, data): self.name, self.data = name, data
+        def get_name(self): return self.name
+        def get_content(self): return self.data
+
+    class Book:
+        def get_items(self): return [Item("a/icon.png", png(12, 12)), Item("a/rule.png", png(400, 20))]
+
+    save = _figure_saver(Book(), FigureStore(tmp_path / "figs"))
+    assert save("a/c.xhtml", "icon.png") is None
+    assert save("a/c.xhtml", "rule.png") == 0  # 細長い図は残す
+
+
+def test_epub_code_callouts_become_numbers():
+    co = '<a class="co" href="#x"><img src="assets/{}.png"/></a>'
+    md, _ = xhtml_to_markdown(f"<body><pre>run() {co.format(12)}</pre><p>{co.format(12)} Runs it.</p>"
+                              '<p><a href="#y"><img src="assets/3.png"/></a></p></body>')
+    assert "run() (12)" in md and "(12) Runs it." in md and md.endswith("[図]")
 
 
 # --- HTML への埋め込み -----------------------------------------------------------

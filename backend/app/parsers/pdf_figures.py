@@ -21,12 +21,15 @@ _TRIM_DPI = 72
 _TRIM_TOLERANCE = 10
 _TRIM_PAD = 4
 _JPEG_FROM = 200 * 1024  # PNG がこれより大きく、JPEG で半分以下になるもの（写真）は JPEG にする
-_FIGURE_CAPTION = re.compile(r"^\W*(Figure|Fig\.|Chart|Plate|Diagram|図)\s*[\dA-Z]", re.I)
+CAPTION_SHIFT = 100  # 中央の図と左寄せの短い説明文のように、横にずれていてもよい幅（ポイント）
+# 「Figure 1-2. …」「Figure 3 Overview…」。「Figure 1-6 shows…」「Figures 1 and 2 are…」のような本文は含めない
+_FIGURE_CAPTION = re.compile(
+    r"^[\W_]*(?:(?i:figure|fig\.|chart|plate|diagram)\s*(?:\d|[A-Z]\b)(?!(?:[\w\-]|\.\w)*\s+[a-z])|図\s*[\dA-Z])")
 
 
 def _touches(upper: pymupdf.Rect, lower: pymupdf.Rect) -> bool:
     """upper のすぐ下に lower があるか。"""
-    return min(upper.x1, lower.x1) > max(upper.x0, lower.x0) and -2 <= lower.y0 - upper.y1 < CAPTION_GAP
+    return max(upper.x0, lower.x0) - min(upper.x1, lower.x1) < CAPTION_SHIFT and -2 <= lower.y0 - upper.y1 < CAPTION_GAP
 
 
 def _has_caption(box: pymupdf.Rect, captions: list[pymupdf.Rect], pictures: list[pymupdf.Rect]) -> bool:
