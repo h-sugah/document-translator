@@ -55,17 +55,8 @@ if [ "${DT_ENGINE:-mlx}" = "mlx" ] && ! "$MLX_PY" -c 'import mlx_lm' >/dev/null 
   "$MLX_PY" -m pip install -r backend/requirements-mlx.txt || fail "MLX 用のライブラリをインストールできませんでした。"
 fi
 
-if [ ! -f frontend/dist/index.html ]; then
-  echo "[準備] 画面をビルドします（初回だけ）…"
-  command -v npm >/dev/null 2>&1 || fail "Node.js（npm）が見つかりません。https://nodejs.org/ からインストールするか、Homebrew で brew install node を実行してください。"
-  (
-    cd frontend || exit 1
-    # フォルダーの有無ではなく、ビルドに使う tsc があるかで決める（同期でほかの PC から届いた
-    # node_modules は、.bin がなかったり、ほかの OS 用だったりする）
-    if [ ! -x node_modules/.bin/tsc ]; then npm install || exit 1; fi
-    npm run build
-  ) || fail "画面をビルドできませんでした。"
-fi
+# 画面がないか、元ファイルより古ければビルドする（ほかの PC で直した画面が同期で届いたときも。build_ui.py）
+"$PY" backend/build_ui.py || fail "画面をビルドできませんでした。"
 
 echo "Document Translator を起動します：$URL"
 echo "止めるときは、このウインドウで Ctrl+C を1回押し、数秒待ってください。"

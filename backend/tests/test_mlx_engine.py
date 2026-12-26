@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -13,6 +14,8 @@ from app.translation.engines.base import ContextExceeded, Delta, Done, EngineUna
 from app.translation.engines.mlx import MLXEngine, find_models
 
 NAME = "plamo-3-translate-8b-MLX-4bit"
+# untrusted_reason は Windows では確かめない（持ち主と権限の仕組みが違う。MLX 版は Mac だけで使う）
+posix_only = pytest.mark.skipif(not hasattr(os, "getuid"), reason="権限の確認は Mac・Linux だけ")
 
 
 def make_model(root: Path, publisher: str, name: str, model_type: str = "plamo3", serve: bool = True) -> Path:
@@ -195,6 +198,7 @@ async def test_model_change_restarts_server(models_dir, python, tmp_path):
     await new.aclose()
 
 
+@posix_only
 async def test_refuses_world_writable_serve_py(models_dir, python, tmp_path):
     """ほかの利用者が書き換えられる serve.py は起動しない。"""
     (models_dir / "pfnet" / NAME / "serve.py").chmod(0o666)
@@ -206,6 +210,7 @@ async def test_refuses_world_writable_serve_py(models_dir, python, tmp_path):
     await eng.aclose()
 
 
+@posix_only
 def test_untrusted_reason(tmp_path):
     f = tmp_path / "x"
     f.write_text("", encoding="utf-8")

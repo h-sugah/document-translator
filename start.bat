@@ -22,17 +22,8 @@ if not exist backend\.venv\Scripts\python.exe (
   backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt || goto :error
 )
 
-if not exist frontend\dist\index.html (
-  echo [setup] Building the web UI...
-  pushd frontend
-  rem Check the build tool, not just the folder: node_modules can exist without .bin
-  rem (for example, when it came from another PC through file sync).
-  if not exist node_modules\.bin\tsc.cmd (
-    call npm install || (popd & goto :error)
-  )
-  call npm run build || (popd & goto :error)
-  popd
-)
+rem Build the web UI when it is missing or older than its sources (see backend\build_ui.py).
+backend\.venv\Scripts\python.exe backend\build_ui.py || goto :error
 
 echo Starting Document Translator on http://localhost:8765 ...
 echo To stop it, press Ctrl+C once in this window and wait a few seconds.
