@@ -172,3 +172,29 @@ async def test_translator_aligns_spacing_by_option():
     assert res.pieces[0].text == "PowerShellコマンドを使う。"
     res = await tr.translate(chunk.pieces, TranslationOptions(), [], None, None)
     assert res.pieces[0].text == "PowerShell コマンドを使う。"  # 初期値（keep）はそのまま
+
+
+def test_leading_number_pattern_does_not_hang_on_repeated_marks():
+    """記号と空白が続く行で固まらない（以前の書き方では、2個増えるごとに約4倍の時間がかかった）。
+
+    別のプロセスで試し、固まったときはテスト全体を止めずに失敗させる。
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "from app.translation.postprocess import align_spacing\n"
+        "for mark in ('- ', '* ', '| ', '#', ' '):\n"
+        "    line = mark * 2000 + 'abc 日本語'\n"
+        "    assert align_spacing(line, 'remove') == mark * 2000 + 'abc日本語'\n"
+    )
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], check=True, timeout=20)
+
+
+def test_leading_number_space_is_kept():
+    from app.translation.postprocess import align_spacing
+
+    for line in ("1 はじめに", "## 3.2 設定", "- 1. A 付録", "| 2 項目", "> **3 まとめ**"):
+        assert align_spacing(line, "remove") == line
+    assert align_spacing("- Python で書く", "remove") == "- Pythonで書く"
