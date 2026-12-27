@@ -1,6 +1,6 @@
 [project]
 name = "document-translator"
-version = "0.1.0"
+version = "1.1.2"
 description = "PLaMo 3 Translate と LM Studio を使った文書翻訳ツール"
 requires-python = ">=3.12"
 
