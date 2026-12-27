@@ -57,8 +57,10 @@ async def put_settings(body: Settings, request: Request) -> Settings:
 
 
 @router.post("/settings/test-connection", response_model=EngineInfo)
-async def test_connection(body: Settings) -> EngineInfo:
+async def test_connection(body: Settings, request: Request) -> EngineInfo:
     """保存する前の入力内容で、翻訳エンジンに接続できるかを試す（MLX はモデルが見つかるかまで。起動はしない）。"""
+    # 保存と同じく、API から渡された Python は使わない（任意のファイルがあるかどうかを調べさせないため）
+    body.mlx.python = request.app.state.settings.mlx.python
     engine = make_engine(body)
     try:
         return await engine.info()

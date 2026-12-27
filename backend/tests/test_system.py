@@ -180,6 +180,23 @@ def test_settings_cannot_change_mlx_python(tmp_path):
         assert again["mlx"]["context_length"] == 8192
 
 
+def test_connection_test_ignores_mlx_python(tmp_path, monkeypatch):
+    used = []
+
+    def fake_make_engine(s: Settings) -> LMStudioEngine:
+        used.append(s.mlx)
+        return LMStudioEngine(s.lmstudio, s.translation, transport=lmstudio_transport(LOADED))
+
+    monkeypatch.setattr("app.api.system.make_engine", fake_make_engine)
+    with make_client(tmp_path, LOADED) as client:
+        s = client.get("/api/settings").json()
+        s["mlx"]["python"] = "/etc/hosts"  # ファイルがあるかどうかを調べさせない
+        s["mlx"]["models_dir"] = "/tmp/models"
+        assert client.post("/api/settings/test-connection", json=s).status_code == 200
+    assert used[0].python == ""
+    assert used[0].models_dir == "/tmp/models"  # ほかの項目は、入力中の値で試す
+
+
 def test_upload_options_cannot_override_limits(tmp_path):
     with make_client(tmp_path, LOADED) as client:
         st = client.app.state

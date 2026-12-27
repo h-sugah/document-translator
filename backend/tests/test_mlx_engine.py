@@ -130,6 +130,19 @@ async def test_info_without_python(models_dir, tmp_path):
     await eng.aclose()
 
 
+@pytest.mark.parametrize("field", ["models_dir", "model", "python"])
+async def test_unknown_user_in_path_does_not_raise(field, models_dir, python, tmp_path):
+    """「~/」の / を忘れても例外にしない（保存した設定でツールが起動できなくなるため）。"""
+    paths = {"models_dir": str(models_dir), "model": NAME, "python": str(python)}
+    paths[field] = "~no-such-user-xyz/models"
+    eng = MLXEngine(MLXSettings(**paths), TranslationSettings(), log_dir=tmp_path / "logs",
+                    transport=httpx.MockTransport(FakeServer().handler))
+    info = await eng.info()
+    assert info.state == ("unavailable" if field == "python" else "model_missing")
+    assert "~no-such-user-xyz/models" in info.message
+    await eng.aclose()
+
+
 async def test_info_not_loaded_uses_configured_context(models_dir, python, tmp_path):
     eng = engine(models_dir, python, FakeServer(), tmp_path, context_length=12000, parallel=3)
     info = await eng.info()

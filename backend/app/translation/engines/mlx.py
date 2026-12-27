@@ -45,6 +45,18 @@ def default_python() -> Path:
     return LOCAL_HOME / "mlx-venv" / "bin" / "python"
 
 
+def _expand(path: str) -> Path:
+    """先頭の ~ をホームフォルダーに直す。
+
+    「~/」の / を忘れて「~lmstudio/models」のように書くと、~ の後ろがユーザー名とみなされ、いなければ例外になる。
+    設定の書き間違いでツールが起動できなくならないよう、そのときは直さずに返す（「見つかりません」と表示される）。
+    """
+    try:
+        return Path(path).expanduser()
+    except RuntimeError:
+        return Path(path)
+
+
 def find_models(models_dir: Path) -> dict[str, Path]:
     """models_dir の下（3階層まで）から PLaMo 3 Translate の MLX 版を探す。フォルダー名 → パス。
 
@@ -69,8 +81,8 @@ def find_models(models_dir: Path) -> dict[str, Path]:
 
 def resolve_model(cfg: MLXSettings) -> tuple[Path | None, dict[str, Path]]:
     """設定のモデル（フォルダー名、またはフォルダーのパス）を探す。見つからなければ None。"""
-    models = find_models(Path(cfg.models_dir).expanduser())
-    p = Path(cfg.model).expanduser()
+    models = find_models(_expand(cfg.models_dir))
+    p = _expand(cfg.model)
     if p.is_absolute():
         return (p if (p / "serve.py").is_file() else None), models
     return models.get(cfg.model), models
@@ -315,7 +327,7 @@ class MLXEngine:
         self.cfg = cfg
         self.tr = tr
         self.prompt = PFML3PromptBuilder()
-        self.python = Path(cfg.python).expanduser() if cfg.python else default_python()
+        self.python = _expand(cfg.python) if cfg.python else default_python()
         self.log_path = log_dir / "mlx-server.log"
         self._spawn = spawn
         self.server: MLXServer | None = None
